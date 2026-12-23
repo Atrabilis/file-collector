@@ -8,6 +8,17 @@ releases by exact tag.
 
 ## Unreleased
 
+### Added
+
+- `-version` (also `--version` and `version`): prints the version, the commit and the Go toolchain. It comes from the build label (`-X main.version`, the release tag) and the commit Go stores in the binary; a plain build reports `dev+<commit>`.
+- CI: `security` workflow on every push and pull request with pinned scanners: gitleaks (new commits), Semgrep `p/default`, Trivy (dependencies, misconfigurations, licenses) and govulncheck. Any finding fails the check, except vulnerabilities without a fixed version (only reported) and permissive licenses (only restricted or forbidden ones fail).
+
+### Changed
+
+- Release assets: one `SHA256SUMS` for both binaries (was one `.sha256` file per binary) and an SPDX SBOM (`sbom.spdx.json`). Binaries are built with the tag as their version, and the release fails if `-version` does not report it.
+- Workflows reference actions by commit SHA instead of mutable tags, and run with read-only permissions unless they publish.
+- The SHA-1 that names the resume state files is marked as a non-security use for Semgrep; the file names do not change.
+
 ## v1.0.1 (2026-12-17)
 
 First SemVer release. Same code as `v2026.12.17-security1`; only the version scheme changes. v1.0.0 was never
