@@ -74,6 +74,9 @@ type TypedRow struct {
 	NextByteOffset int64
 	Raw            []string
 	Values         map[string]any
+	// Line is the source line as read, without its line ending. Set by the
+	// line-based readers (delimited and webdynsun files); empty for XML.
+	Line string
 }
 
 type ParseError struct {
@@ -329,6 +332,7 @@ func ForEachTypedRow(path string, opts TypedReadOptions, fn func(TypedRow) error
 		lineNumber++
 		currentOffset += int64(consumed)
 
+		sourceLine := strings.TrimRight(line, "\r\n")
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -347,6 +351,7 @@ func ForEachTypedRow(path string, opts TypedReadOptions, fn func(TypedRow) error
 		row := buildTypedRow(lineNumber, raw, header, opts)
 		row.ByteOffset = lineOffset
 		row.NextByteOffset = currentOffset
+		row.Line = sourceLine
 		if !rowHasParsedTimestamp(row, opts.TimestampColumn) {
 			reportSkippedRow(opts, lineNumber, fmt.Sprintf("timestamp column %q is not parsed as time", opts.TimestampColumn), line)
 			continue

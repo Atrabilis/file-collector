@@ -10,10 +10,14 @@ releases by exact tag.
 
 ### Added
 
+- `postgres_readings` output: writes every line (every file for XML) to a generic readings table keyed by `(source, plant, device, subdevice, ts, record_key)` with the values in a JSONB payload, as documented in `sql/readings/readings.sql`. It checks the table against that contract at startup. Rows are identified by a new per-input `readings` block (`source`, `plant`, optional `device`, `subdevice_column`, `record_key` and `raw`). A row read again with the same content is left untouched; a changed one is replaced and gets a new `ingested_at`.
+
 - `-version` (also `--version` and `version`): prints the version, the commit and the Go toolchain. It comes from the build label (`-X main.version`, the release tag) and the commit Go stores in the binary; a plain build reports `dev+<commit>`.
 - CI: `security` workflow on every push and pull request with pinned scanners: gitleaks (new commits), Semgrep `p/default`, Trivy (dependencies, misconfigurations, licenses) and govulncheck. Any finding fails the check, except vulnerabilities without a fixed version (only reported) and permissive licenses (only restricted or forbidden ones fail).
 
 ### Changed
+
+- `write` writes to every enabled output of the input, in config order, instead of only the first enabled `timescaledb` one. Each output keeps its own `growing_file` state (existing state files keep their names), and one that fails does not stop the others; the command still fails if any output failed. With no enabled output the error is now `has no enabled output`.
 
 - Release assets: one `SHA256SUMS` for both binaries (was one `.sha256` file per binary) and an SPDX SBOM (`sbom.spdx.json`). Binaries are built with the tag as their version, and the release fails if `-version` does not report it.
 - Workflows reference actions by commit SHA instead of mutable tags, and run with read-only permissions unless they publish.

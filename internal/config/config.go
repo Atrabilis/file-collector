@@ -33,7 +33,28 @@ type Input struct {
 	Webdynsun              WebdynsunConfig          `yaml:"webdynsun"`
 	XML                    XMLConfig                `yaml:"xml"`
 	Storage                StorageConfig            `yaml:"storage"`
+	Readings               ReadingsConfig           `yaml:"readings"`
 	PrometheusTextfile     PrometheusTextfileConfig `yaml:"prometheus_textfile"`
+}
+
+// ReadingsConfig identifies the rows a postgres_readings output writes for an
+// input. See sql/readings/readings.sql for the table.
+type ReadingsConfig struct {
+	// Source is the data stream the rows belong to.
+	Source string `yaml:"source"`
+	// Plant is the site the files come from.
+	Plant string `yaml:"plant"`
+	// Device is the endpoint the rows come from. Empty: the file name, so
+	// each file is its own device.
+	Device string `yaml:"device"`
+	// SubdeviceColumn names the column whose value is the subdevice (e.g. the
+	// inverter address in a file that interleaves several). Empty: ''.
+	SubdeviceColumn string `yaml:"subdevice_column"`
+	// RecordKey is "" (default: one row per timestamp) or "line_number"
+	// (one row per line, for files that repeat a timestamp).
+	RecordKey string `yaml:"record_key"`
+	// Raw stores the source line, as read, in the raw column.
+	Raw bool `yaml:"raw"`
 }
 
 type ColumnConfig struct {
@@ -61,10 +82,31 @@ type StorageConfig struct {
 }
 
 type Output struct {
-	Name        string                  `yaml:"name"`
-	Type        string                  `yaml:"type"`
-	Enabled     bool                    `yaml:"enabled"`
-	TimescaleDB TimescaleDBOutputConfig `yaml:"timescaledb"`
+	Name             string                       `yaml:"name"`
+	Type             string                       `yaml:"type"`
+	Enabled          bool                         `yaml:"enabled"`
+	TimescaleDB      TimescaleDBOutputConfig      `yaml:"timescaledb"`
+	PostgresReadings PostgresReadingsOutputConfig `yaml:"postgres_readings"`
+}
+
+// PostgresReadingsOutputConfig is a PostgreSQL table with the readings layout
+// (sql/readings/readings.sql): one row per device, subdevice, timestamp and
+// record key, with the values in a JSON payload.
+type PostgresReadingsOutputConfig struct {
+	Host        string `yaml:"host"`
+	HostEnv     string `yaml:"host_env"`
+	Port        int    `yaml:"port"`
+	PortEnv     string `yaml:"port_env"`
+	User        string `yaml:"user"`
+	UserEnv     string `yaml:"user_env"`
+	Password    string `yaml:"password"`
+	PasswordEnv string `yaml:"password_env"`
+	Database    string `yaml:"database"`
+	DatabaseEnv string `yaml:"database_env"`
+	Schema      string `yaml:"schema"`
+	Table       string `yaml:"table"`
+	SSLMode     string `yaml:"sslmode"`
+	BatchSize   int    `yaml:"batch_size"`
 }
 
 type TimescaleDBOutputConfig struct {
@@ -249,9 +291,20 @@ func (c *Config) Validate() error {
 				c.Inputs[idx].Storage.Outputs[outputIdx].TimescaleDB.BatchSize = 5000
 				output.TimescaleDB.BatchSize = 5000
 			}
-			if output.Type == "timescaledb" {
+			switch output.Type {
+			case "timescaledb":
 				if err := validateTimescaleDBOutput(input.Name, output); err != nil {
 					return err
+				}
+			case "postgres_readings":
+				applyPostgresReadingsDefaults(&c.Inputs[idx].Storage.Outputs[outputIdx].PostgresReadings)
+				if err := validatePostgresReadingsOutput(input.Name, c.Inputs[idx].Storage.Outputs[outputIdx]); err != nil {
+					return err
+				}
+				if output.Enabled {
+					if err := validateReadings(input); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -295,6 +348,66 @@ func validateTimescaleDBOutput(inputName string, output Output) error {
 	return nil
 }
 
+func applyPostgresReadingsDefaults(cfg *PostgresReadingsOutputConfig) {
+	if strings.TrimSpace(cfg.Schema) == "" {
+		cfg.Schema = "bronze"
+	}
+	if strings.TrimSpace(cfg.Table) == "" {
+		cfg.Table = "readings"
+	}
+	if strings.TrimSpace(cfg.SSLMode) == "" {
+		cfg.SSLMode = "disable"
+	}
+	if cfg.BatchSize <= 0 {
+		cfg.BatchSize = 1000
+	}
+}
+
+func validatePostgresReadingsOutput(inputName string, output Output) error {
+	cfg := output.PostgresReadings
+	prefix := fmt.Sprintf("input %q output %q postgres_readings", inputName, output.Name)
+	if strings.TrimSpace(cfg.Host) == "" && strings.TrimSpace(cfg.HostEnv) == "" {
+		return fmt.Errorf("%s requires host or host_env", prefix)
+	}
+	if cfg.Port == 0 && strings.TrimSpace(cfg.PortEnv) == "" {
+		return fmt.Errorf("%s requires port or port_env", prefix)
+	}
+	if strings.TrimSpace(cfg.User) == "" && strings.TrimSpace(cfg.UserEnv) == "" {
+		return fmt.Errorf("%s requires user or user_env", prefix)
+	}
+	if strings.TrimSpace(cfg.Password) == "" && strings.TrimSpace(cfg.PasswordEnv) == "" {
+		return fmt.Errorf("%s requires password or password_env", prefix)
+	}
+	if strings.TrimSpace(cfg.Database) == "" && strings.TrimSpace(cfg.DatabaseEnv) == "" {
+		return fmt.Errorf("%s requires database or database_env", prefix)
+	}
+	return nil
+}
+
+// validateReadings checks the row identity an enabled postgres_readings
+// output needs.
+func validateReadings(input Input) error {
+	cfg := input.Readings
+	if strings.TrimSpace(cfg.Source) == "" {
+		return fmt.Errorf("input %q has a postgres_readings output and requires readings.source", input.Name)
+	}
+	if strings.TrimSpace(cfg.Plant) == "" {
+		return fmt.Errorf("input %q has a postgres_readings output and requires readings.plant", input.Name)
+	}
+	switch cfg.RecordKey {
+	case "", "line_number":
+	default:
+		return fmt.Errorf("input %q has unsupported readings.record_key %q (use \"\" or \"line_number\")", input.Name, cfg.RecordKey)
+	}
+	if cfg.Raw && strings.TrimSpace(input.FileType) == "xml" {
+		return fmt.Errorf("input %q: readings.raw is not supported for file_type xml (a file is one record, not a line)", input.Name)
+	}
+	if cfg.SubdeviceColumn != "" && strings.TrimSpace(input.FileType) == "xml" {
+		return fmt.Errorf("input %q: readings.subdevice_column is not supported for file_type xml", input.Name)
+	}
+	return nil
+}
+
 func isSupportedColumnType(value string) bool {
 	switch strings.TrimSpace(value) {
 	case "timestamp", "float64", "int64", "string", "bool", "json", "jsonb":
@@ -324,7 +437,7 @@ func isSupportedMode(value string) bool {
 
 func isSupportedOutputType(value string) bool {
 	switch strings.TrimSpace(value) {
-	case "timescaledb":
+	case "timescaledb", "postgres_readings":
 		return true
 	default:
 		return false

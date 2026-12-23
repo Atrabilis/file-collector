@@ -142,35 +142,56 @@ func runWrite(args []string) error {
 		return fmt.Errorf("input %q matched no files", input.Name)
 	}
 
-	var output *config.Output
-	for idx := range input.Storage.Outputs {
-		candidate := &input.Storage.Outputs[idx]
-		if candidate.Enabled && candidate.Type == "timescaledb" {
-			output = candidate
-			break
+	var outputs []config.Output
+	for _, candidate := range input.Storage.Outputs {
+		if candidate.Enabled {
+			outputs = append(outputs, candidate)
 		}
 	}
-	if output == nil {
-		return fmt.Errorf("input %q has no enabled timescaledb output", input.Name)
+	if len(outputs) == 0 {
+		return fmt.Errorf("input %q has no enabled output", input.Name)
 	}
 
 	fmt.Printf("INPUT %s\n", input.Name)
 	fmt.Printf("  matched files: %d\n", len(files))
-	fmt.Printf("  output: %s (%s.%s)\n", output.Name, output.TimescaleDB.Schema, output.TimescaleDB.Table)
 
-	resolved, err := timescaledb.ResolveOutput(*output)
+	// Every enabled output gets the files, in config order. Each keeps its own
+	// resume state, so one that fails does not stop or hold back the others.
+	var firstErr error
+	for _, output := range outputs {
+		if err := writeOutput(*input, output, files); err != nil {
+			fmt.Printf("  output_failed: %s err=%v\n", output.Name, err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("output %q: %w", output.Name, err)
+			}
+		}
+	}
+	return firstErr
+}
+
+func writeOutput(input config.Input, output config.Output, files []string) error {
+	resolved, err := timescaledb.ResolveOutput(output)
 	if err != nil {
 		return err
 	}
+	fmt.Printf("  output: %s (%s.%s)\n", output.Name, resolved.Schema, resolved.Table)
 	fmt.Printf("  dsn: %s\n", resolved.RedactedDSN())
 
-	result, err := timescaledb.WriteInputFiles(context.Background(), *input, *output, files)
-	if err != nil {
+	switch output.Type {
+	case "postgres_readings":
+		result, err := timescaledb.WriteInputFilesToReadings(context.Background(), input, output, files, agentVersion())
+		if result != nil {
+			fmt.Printf("  rows_written: %d\n", result.RowsInserted)
+		}
 		return err
+	default:
+		result, err := timescaledb.WriteInputFiles(context.Background(), input, output, files)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("  rows_inserted: %d\n", result.RowsInserted)
+		return nil
 	}
-
-	fmt.Printf("  rows_inserted: %d\n", result.RowsInserted)
-	return nil
 }
 
 func runReadFromConfig(configPath, inputName string, maxPreviewRows int) error {
@@ -218,9 +239,13 @@ func runReadFromConfig(configPath, inputName string, maxPreviewRows int) error {
 				fmt.Printf("  output %s:\n", output.Name)
 				fmt.Printf("    type: %s\n", output.Type)
 				fmt.Printf("    enabled: %t\n", output.Enabled)
-				if output.Type == "timescaledb" {
-					fmt.Printf("    timescaledb: %s.%s\n", output.TimescaleDB.Schema, output.TimescaleDB.Table)
+				if output.Type == "timescaledb" || output.Type == "postgres_readings" {
 					resolved, err := timescaledb.ResolveOutput(output)
+					schema, table := output.TimescaleDB.Schema, output.TimescaleDB.Table
+					if output.Type == "postgres_readings" {
+						schema, table = output.PostgresReadings.Schema, output.PostgresReadings.Table
+					}
+					fmt.Printf("    %s: %s.%s\n", output.Type, schema, table)
 					if err != nil {
 						fmt.Printf("    resolve error: %v\n", err)
 					} else {

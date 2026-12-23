@@ -22,32 +22,64 @@ type ConnectionConfig struct {
 }
 
 func ResolveOutput(output config.Output) (*ConnectionConfig, error) {
-	if output.Type != "timescaledb" {
+	switch output.Type {
+	case "timescaledb":
+		c := output.TimescaleDB
+		return resolveConnection(connectionFields{
+			host: c.Host, hostEnv: c.HostEnv, port: c.Port, portEnv: c.PortEnv,
+			user: c.User, userEnv: c.UserEnv, password: c.Password, passwordEnv: c.PasswordEnv,
+			database: c.Database, databaseEnv: c.DatabaseEnv,
+			schema: c.Schema, table: c.Table, sslmode: c.SSLMode,
+		})
+	case "postgres_readings":
+		c := output.PostgresReadings
+		return resolveConnection(connectionFields{
+			host: c.Host, hostEnv: c.HostEnv, port: c.Port, portEnv: c.PortEnv,
+			user: c.User, userEnv: c.UserEnv, password: c.Password, passwordEnv: c.PasswordEnv,
+			database: c.Database, databaseEnv: c.DatabaseEnv,
+			schema: c.Schema, table: c.Table, sslmode: c.SSLMode,
+		})
+	default:
 		return nil, fmt.Errorf("unsupported output type %q", output.Type)
 	}
+}
 
-	host, err := firstNonEmpty(output.TimescaleDB.Host, output.TimescaleDB.HostEnv)
+// connectionFields are the connection settings every PostgreSQL output has:
+// each value given directly or through an environment variable.
+type connectionFields struct {
+	host, hostEnv         string
+	port                  int
+	portEnv               string
+	user, userEnv         string
+	password, passwordEnv string
+	database, databaseEnv string
+	schema, table         string
+	sslmode               string
+}
+
+func resolveConnection(f connectionFields) (*ConnectionConfig, error) {
+	host, err := firstNonEmpty(f.host, f.hostEnv)
 	if err != nil {
 		return nil, fmt.Errorf("resolve host: %w", err)
 	}
-	user, err := firstNonEmpty(output.TimescaleDB.User, output.TimescaleDB.UserEnv)
+	user, err := firstNonEmpty(f.user, f.userEnv)
 	if err != nil {
 		return nil, fmt.Errorf("resolve user: %w", err)
 	}
-	password, err := firstNonEmpty(output.TimescaleDB.Password, output.TimescaleDB.PasswordEnv)
+	password, err := firstNonEmpty(f.password, f.passwordEnv)
 	if err != nil {
 		return nil, fmt.Errorf("resolve password: %w", err)
 	}
-	database, err := firstNonEmpty(output.TimescaleDB.Database, output.TimescaleDB.DatabaseEnv)
+	database, err := firstNonEmpty(f.database, f.databaseEnv)
 	if err != nil {
 		return nil, fmt.Errorf("resolve database: %w", err)
 	}
-	port, err := resolvePort(output.TimescaleDB.Port, output.TimescaleDB.PortEnv)
+	port, err := resolvePort(f.port, f.portEnv)
 	if err != nil {
 		return nil, fmt.Errorf("resolve port: %w", err)
 	}
 
-	sslmode := strings.TrimSpace(output.TimescaleDB.SSLMode)
+	sslmode := strings.TrimSpace(f.sslmode)
 	if sslmode == "" {
 		sslmode = "disable"
 	}
@@ -58,8 +90,8 @@ func ResolveOutput(output config.Output) (*ConnectionConfig, error) {
 		User:     user,
 		Password: password,
 		Database: database,
-		Schema:   output.TimescaleDB.Schema,
-		Table:    output.TimescaleDB.Table,
+		Schema:   f.schema,
+		Table:    f.table,
 		SSLMode:  sslmode,
 	}, nil
 }

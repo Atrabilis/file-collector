@@ -58,6 +58,45 @@ func WriteInputFiles(ctx context.Context, input config.Input, output config.Outp
 		return nil, err
 	}
 
+	opts, err := buildReadOptions(input)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &WriteResult{}
+	var firstErr error
+	growingFile := newestFile(files)
+	if input.Mode == "all" && input.Concurrency > 1 && len(files) > 1 {
+		return writeFilesConcurrently(ctx, db, connCfg, input, output, files, opts, destinationColumns, primaryKeyColumns, result)
+	}
+
+	for _, filePath := range files {
+		fmt.Printf("  file_started: %s\n", filepath.Base(filePath))
+		fileStartedAt := time.Now()
+		fileResult := &WriteResult{}
+		fileOpts := opts
+		fileOpts.HoldUnterminatedLastLine = filePath == growingFile
+		if err := writeSingleFile(ctx, db, connCfg, input, output, filePath, fileOpts, destinationColumns, primaryKeyColumns, fileResult); err != nil {
+			fmt.Printf("  file_failed: %s err=%v\n", filepath.Base(filePath), err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("write %s: %w", filePath, err)
+			}
+			continue
+		}
+		result.RowsInserted += fileResult.RowsInserted
+		fmt.Printf("  file_completed: %s rows_inserted=%d elapsed=%s\n", filepath.Base(filePath), fileResult.RowsInserted, time.Since(fileStartedAt).Round(time.Millisecond))
+	}
+
+	if firstErr != nil {
+		return result, firstErr
+	}
+
+	return result, nil
+}
+
+// buildReadOptions turns an input's settings into the options of the typed
+// reader. Every output reads a file the same way.
+func buildReadOptions(input config.Input) (tabular.TypedReadOptions, error) {
 	columnSpecs := make(map[string]tabular.ColumnSpec, len(input.Columns))
 	xmlFields := make([]tabular.XMLFieldSpec, 0, len(input.XML.Fields))
 	opts := tabular.TypedReadOptions{
@@ -96,7 +135,7 @@ func WriteInputFiles(ctx context.Context, input config.Input, output config.Outp
 	if strings.TrimSpace(input.TimestampTimezone) != "" {
 		loc, err := time.LoadLocation(input.TimestampTimezone)
 		if err != nil {
-			return nil, fmt.Errorf("load timestamp timezone %q: %w", input.TimestampTimezone, err)
+			return tabular.TypedReadOptions{}, fmt.Errorf("load timestamp timezone %q: %w", input.TimestampTimezone, err)
 		}
 		timestampLocation = loc
 	}
@@ -108,35 +147,7 @@ func WriteInputFiles(ctx context.Context, input config.Input, output config.Outp
 		opts.Delimiter = []rune(input.Delimiter)[0]
 	}
 
-	result := &WriteResult{}
-	var firstErr error
-	growingFile := newestFile(files)
-	if input.Mode == "all" && input.Concurrency > 1 && len(files) > 1 {
-		return writeFilesConcurrently(ctx, db, connCfg, input, output, files, opts, destinationColumns, primaryKeyColumns, result)
-	}
-
-	for _, filePath := range files {
-		fmt.Printf("  file_started: %s\n", filepath.Base(filePath))
-		fileStartedAt := time.Now()
-		fileResult := &WriteResult{}
-		fileOpts := opts
-		fileOpts.HoldUnterminatedLastLine = filePath == growingFile
-		if err := writeSingleFile(ctx, db, connCfg, input, output, filePath, fileOpts, destinationColumns, primaryKeyColumns, fileResult); err != nil {
-			fmt.Printf("  file_failed: %s err=%v\n", filepath.Base(filePath), err)
-			if firstErr == nil {
-				firstErr = fmt.Errorf("write %s: %w", filePath, err)
-			}
-			continue
-		}
-		result.RowsInserted += fileResult.RowsInserted
-		fmt.Printf("  file_completed: %s rows_inserted=%d elapsed=%s\n", filepath.Base(filePath), fileResult.RowsInserted, time.Since(fileStartedAt).Round(time.Millisecond))
-	}
-
-	if firstErr != nil {
-		return result, firstErr
-	}
-
-	return result, nil
+	return opts, nil
 }
 
 func writeFilesConcurrently(ctx context.Context, db *sql.DB, connCfg *ConnectionConfig, input config.Input, output config.Output, files []string, opts tabular.TypedReadOptions, destinationColumns map[string]struct{}, primaryKeyColumns []string, result *WriteResult) (*WriteResult, error) {
