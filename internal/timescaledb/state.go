@@ -49,6 +49,9 @@ func resolveStateDirectory(input config.Input) string {
 }
 
 func stateFilePath(input config.Input, output config.Output) string {
+	// SHA-1 only names the state file, it protects nothing. Changing the hash
+	// would move every existing state file and restart the inputs from scratch.
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1
 	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%s|%s|%s", input.Name, input.Directory, output.TimescaleDB.Schema, output.TimescaleDB.Table)))
 	return filepath.Join(resolveStateDirectory(input), hex.EncodeToString(sum[:])+".json")
 }

@@ -32,6 +32,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "write failed: %v\n", err)
 			os.Exit(1)
 		}
+	case "-version", "--version", "version":
+		printVersion()
 	case "-h", "--help", "help":
 		printUsage()
 	default:
@@ -437,4 +439,5 @@ func printUsage() {
 	fmt.Println("  file-collector read --path <file-or-dir> [--glob <pattern>] [--preview-rows <n>]")
 	fmt.Println("  file-collector read --config <config.yml> [--input <name>] [--preview-rows <n>]")
 	fmt.Println("  file-collector write --config <config.yml> --input <name>")
+	fmt.Println("  file-collector -version")
 }
