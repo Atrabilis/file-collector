@@ -1,5 +1,7 @@
 tmp/
-sql/
+# Local SQL scratch files; sql/readings/ holds the readings contract and is tracked.
+sql/*
+!sql/readings/
 *.out
 *.log
 dist/*
