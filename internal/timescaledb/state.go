@@ -52,8 +52,18 @@ func stateFilePath(input config.Input, output config.Output) string {
 	// SHA-1 only names the state file, it protects nothing. Changing the hash
 	// would move every existing state file and restart the inputs from scratch.
 	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1
-	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%s|%s|%s", input.Name, input.Directory, output.TimescaleDB.Schema, output.TimescaleDB.Table)))
+	schema, table := outputTarget(output)
+	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%s|%s|%s", input.Name, input.Directory, schema, table)))
 	return filepath.Join(resolveStateDirectory(input), hex.EncodeToString(sum[:])+".json")
+}
+
+// outputTarget returns the schema and table an output writes to. Each output
+// keeps its own resume state, so one that fails does not hold back the others.
+func outputTarget(output config.Output) (schema, table string) {
+	if output.Type == "postgres_readings" {
+		return output.PostgresReadings.Schema, output.PostgresReadings.Table
+	}
+	return output.TimescaleDB.Schema, output.TimescaleDB.Table
 }
 
 func loadResumeState(input config.Input, output config.Output) (*fileResumeState, error) {

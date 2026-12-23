@@ -95,6 +95,7 @@ func forEachWebdynsunRowInternal(path string, opts TypedReadOptions, fn func(Typ
 		row := buildTypedRow(lineNumber, raw, header, opts)
 		row.ByteOffset = currentOffset - int64(len(scanner.Bytes())+1)
 		row.NextByteOffset = currentOffset
+		row.Line = strings.TrimRight(scanner.Text(), "\r")
 		if !rowHasParsedTimestamp(row, opts.TimestampColumn) {
 			continue
 		}

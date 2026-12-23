@@ -124,6 +124,48 @@ En `growing_file` el collector:
 `storage.outputs` soporta por ahora:
 
 - `timescaledb`: destino PostgreSQL/TimescaleDB con valores directos o vía variables de entorno
+- `postgres_readings`: tabla PostgreSQL genérica de lecturas (ver más abajo)
+
+`write` escribe en todas las salidas habilitadas de la entrada, en el orden del archivo. Cada salida guarda su propio estado de `growing_file`: si una falla, las demás se escriben igual y la que falló retoma desde su último punto confirmado en la corrida siguiente.
+
+### Salida `postgres_readings`
+
+Escribe una fila por línea (por archivo en XML) en una tabla con el diseño de [`sql/readings/readings.sql`](sql/readings/readings.sql): clave `(source, plant, device, subdevice, ts, record_key)` y los valores en `payload` (JSONB). Al arrancar revisa que la tabla cumpla ese contrato y, si no, la salida falla con un mensaje que dice qué falta. La tabla puede estar particionada.
+
+```yaml
+inputs:
+  - name: meteo
+    # ... lectura igual que con timescaledb ...
+    readings:
+      source: meteo            # obligatorio: flujo de datos
+      plant: site_a            # obligatorio
+      device: logger_1         # opcional; por defecto, el nombre del archivo
+      subdevice_column: addr   # opcional: columna cuyo valor es el subdevice; por defecto ''
+      record_key: line_number  # opcional: "" (una fila por timestamp) o line_number
+      raw: true                # opcional: guarda la línea original en raw (no en XML)
+    storage:
+      outputs:
+        - name: readings
+          type: postgres_readings
+          enabled: true
+          postgres_readings:
+            host_env: PG_HOST
+            port_env: PG_PORT
+            user_env: PG_USER
+            password_env: PG_PASSWORD
+            database_env: PG_DB
+            schema: bronze       # por defecto bronze
+            table: readings      # por defecto readings
+            batch_size: 1000     # por defecto 1000
+```
+
+Cada fila lleva:
+
+- `payload.fields`: todas las columnas salvo el timestamp y las columnas de las que se arma, con los nombres del archivo. Los números van como números JSON (los enteros como enteros); NaN e infinitos, como `"NaN"`, `"Infinity"` y `"-Infinity"`; un valor que no se puede leer con su tipo queda como texto, y las columnas `json`/`jsonb`, como JSON.
+- `payload.meta`: `{"file": <nombre del archivo>, "line": <número de línea>}`.
+- `protocol`: `file`. `collector_version`: la versión del binario. `tags` y `map_hash` quedan en NULL.
+
+Si llega de nuevo una fila con la misma clave y el mismo contenido (líneas que se repasan con `replay_lines`, archivos que se vuelven a leer con `latest` o `last_n_files`), no se toca. Si cambió, se reemplaza y su `ingested_at` se actualiza.
 
 Adicionalmente, cada `input` puede exportar el ultimo valor procesado como metricas Prometheus usando el `textfile collector` de `node_exporter`:
 

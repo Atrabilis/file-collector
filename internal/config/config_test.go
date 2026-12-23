@@ -512,3 +512,68 @@ func TestValidateRejectsDuplicatePrometheusTextfileMetricSignature(t *testing.T)
 		t.Fatalf("Validate() expected error, got nil")
 	}
 }
+
+func readingsInput(readings ReadingsConfig, output PostgresReadingsOutputConfig) Input {
+	return Input{
+		Name:            "meteo",
+		Directory:       "/tmp/meteo",
+		TimestampColumn: "ts",
+		Include:         []string{"*.dat"},
+		Readings:        readings,
+		Storage: StorageConfig{Outputs: []Output{{
+			Name: "bronze", Type: "postgres_readings", Enabled: true, PostgresReadings: output,
+		}}},
+	}
+}
+
+var readingsConnection = PostgresReadingsOutputConfig{
+	HostEnv: "PG_HOST", PortEnv: "PG_PORT", UserEnv: "PG_USER", PasswordEnv: "PG_PASSWORD", DatabaseEnv: "PG_DB",
+}
+
+func TestValidatePostgresReadingsDefaults(t *testing.T) {
+	t.Parallel()
+
+	cfg := &Config{Inputs: []Input{readingsInput(ReadingsConfig{Source: "meteo", Plant: "site"}, readingsConnection)}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+	got := cfg.Inputs[0].Storage.Outputs[0].PostgresReadings
+	if got.Schema != "bronze" || got.Table != "readings" || got.SSLMode != "disable" || got.BatchSize != 1000 {
+		t.Fatalf("defaults = %+v", got)
+	}
+}
+
+func TestValidatePostgresReadingsRejects(t *testing.T) {
+	t.Parallel()
+
+	noHost := readingsConnection
+	noHost.HostEnv = ""
+	cases := map[string]Input{
+		"missing source":     readingsInput(ReadingsConfig{Plant: "site"}, readingsConnection),
+		"missing plant":      readingsInput(ReadingsConfig{Source: "meteo"}, readingsConnection),
+		"unknown record_key": readingsInput(ReadingsConfig{Source: "meteo", Plant: "site", RecordKey: "row"}, readingsConnection),
+		"missing host":       readingsInput(ReadingsConfig{Source: "meteo", Plant: "site"}, noHost),
+	}
+	xmlRaw := readingsInput(ReadingsConfig{Source: "iv", Plant: "site", Raw: true}, readingsConnection)
+	xmlRaw.FileType = "xml"
+	xmlRaw.XML.Fields = []XMLFieldConfig{{Name: "ts", Path: "a/b", Type: "timestamp"}}
+	cases["raw with xml"] = xmlRaw
+
+	for name, input := range cases {
+		cfg := &Config{Inputs: []Input{input}}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: Validate() expected error, got nil", name)
+		}
+	}
+}
+
+func TestValidateReadingsNotRequiredWhenOutputDisabled(t *testing.T) {
+	t.Parallel()
+
+	input := readingsInput(ReadingsConfig{}, readingsConnection)
+	input.Storage.Outputs[0].Enabled = false
+	cfg := &Config{Inputs: []Input{input}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+}
