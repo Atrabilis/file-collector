@@ -47,8 +47,9 @@ type ReadingsConfig struct {
 	// Device is the endpoint the rows come from. Empty: the file name, so
 	// each file is its own device.
 	Device string `yaml:"device"`
-	// SubdeviceColumn names the column whose value is the subdevice (e.g. the
-	// inverter address in a file that interleaves several). Empty: ''.
+	// SubdeviceColumn names the column (or XML field) whose value is the
+	// subdevice, e.g. the inverter address in a file that interleaves several
+	// or the module an I-V curve belongs to. Empty: ''.
 	SubdeviceColumn string `yaml:"subdevice_column"`
 	// RecordKey is "" (default: one row per timestamp) or "line_number"
 	// (one row per line, for files that repeat a timestamp).
@@ -401,9 +402,6 @@ func validateReadings(input Input) error {
 	}
 	if cfg.Raw && strings.TrimSpace(input.FileType) == "xml" {
 		return fmt.Errorf("input %q: readings.raw is not supported for file_type xml (a file is one record, not a line)", input.Name)
-	}
-	if cfg.SubdeviceColumn != "" && strings.TrimSpace(input.FileType) == "xml" {
-		return fmt.Errorf("input %q: readings.subdevice_column is not supported for file_type xml", input.Name)
 	}
 	return nil
 }
