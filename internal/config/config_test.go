@@ -559,6 +559,13 @@ func TestValidatePostgresReadingsRejects(t *testing.T) {
 	xmlRaw.XML.Fields = []XMLFieldConfig{{Name: "ts", Path: "a/b", Type: "timestamp"}}
 	cases["raw with xml"] = xmlRaw
 
+	xmlSubdevice := readingsInput(ReadingsConfig{Source: "iv", Plant: "site", SubdeviceColumn: "module_id"}, readingsConnection)
+	xmlSubdevice.FileType = "xml"
+	xmlSubdevice.XML.Fields = []XMLFieldConfig{{Name: "ts", Path: "a/b", Type: "timestamp"}}
+	if err := (&Config{Inputs: []Input{xmlSubdevice}}).Validate(); err != nil {
+		t.Errorf("subdevice_column with xml must be accepted: %v", err)
+	}
+
 	for name, input := range cases {
 		cfg := &Config{Inputs: []Input{input}}
 		if err := cfg.Validate(); err == nil {

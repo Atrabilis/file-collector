@@ -218,8 +218,8 @@ func newReadingBuilder(input config.Input, collectorVersion string) *readingBuil
 //   - device: readings.device, or the file name;
 //   - subdevice: the value of readings.subdevice_column, or ”;
 //   - record_key: ” or the line number (readings.record_key: line_number);
-//   - payload: every column but the timestamp ones in fields, under their
-//     names in the file, and the file and line in meta;
+//   - payload: every named column but the timestamp ones in fields, under
+//     their names in the file, and the file and line in meta;
 //   - raw: the line as read, when readings.raw is set.
 func (b *readingBuilder) build(filePath string, row tabular.TypedRow) (readings.Reading, error) {
 	ts, ok := row.Values[b.timestampColumn].(time.Time)
@@ -256,7 +256,9 @@ func (b *readingBuilder) build(filePath string, row tabular.TypedRow) (readings.
 	}
 
 	for name, v := range row.Values {
-		if b.skipColumns[name] {
+		// A header with a trailing delimiter yields a column without a name:
+		// it carries no value of its own (the line is still in raw).
+		if b.skipColumns[name] || strings.TrimSpace(name) == "" {
 			continue
 		}
 		if s, ok := v.(string); ok && b.jsonColumns[name] && json.Valid([]byte(s)) {

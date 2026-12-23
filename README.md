@@ -140,7 +140,7 @@ inputs:
       source: meteo            # obligatorio: flujo de datos
       plant: site_a            # obligatorio
       device: logger_1         # opcional; por defecto, el nombre del archivo
-      subdevice_column: addr   # opcional: columna cuyo valor es el subdevice; por defecto ''
+      subdevice_column: addr   # opcional: columna (o campo XML) cuyo valor es el subdevice; por defecto ''
       record_key: line_number  # opcional: "" (una fila por timestamp) o line_number
       raw: true                # opcional: guarda la línea original en raw (no en XML)
     storage:
@@ -161,7 +161,7 @@ inputs:
 
 Cada fila lleva:
 
-- `payload.fields`: todas las columnas salvo el timestamp y las columnas de las que se arma, con los nombres del archivo. Los números van como números JSON (los enteros como enteros); NaN e infinitos, como `"NaN"`, `"Infinity"` y `"-Infinity"`; un valor que no se puede leer con su tipo queda como texto, y las columnas `json`/`jsonb`, como JSON.
+- `payload.fields`: todas las columnas con nombre salvo el timestamp y las columnas de las que se arma, con los nombres del archivo. Los números van como números JSON (los enteros como enteros); NaN e infinitos, como `"NaN"`, `"Infinity"` y `"-Infinity"`; un valor que no se puede leer con su tipo queda como texto, y las columnas `json`/`jsonb`, como JSON.
 - `payload.meta`: `{"file": <nombre del archivo>, "line": <número de línea>}`.
 - `protocol`: `file`. `collector_version`: la versión del binario. `tags` y `map_hash` quedan en NULL.
 

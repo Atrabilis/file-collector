@@ -61,6 +61,7 @@ func TestReadingBuilderOptions(t *testing.T) {
 		Line:       "line as read",
 		Values: map[string]any{
 			"Date": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "addr": 3.0, "curve": "[1,2]", "note": "[not json]",
+			"": "", " ": "NaN", // columns without a name, from a trailing delimiter
 		},
 	})
 	if err != nil {
@@ -71,6 +72,9 @@ func TestReadingBuilderOptions(t *testing.T) {
 	}
 	if _, ok := r.Fields["curve"].(json.RawMessage); !ok {
 		t.Errorf("a json column must be kept as JSON, got %#v", r.Fields["curve"])
+	}
+	if len(r.Fields) != 3 {
+		t.Errorf("columns without a name must be left out, fields = %#v", r.Fields)
 	}
 	if r.Fields["note"] != "[not json]" || r.Fields["addr"] != 3.0 {
 		t.Errorf("fields = %#v", r.Fields)
