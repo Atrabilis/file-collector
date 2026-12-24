@@ -134,6 +134,47 @@ func TestResolveFilesFromInputLastNFilesReturnsMostRecentMatches(t *testing.T) {
 	}
 }
 
+func TestResolveFilesFromInputNewFilesReturnsAllOldestFirst(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	now := time.Now()
+	// Names in the opposite order of the times, and two files with the same
+	// time, ordered by name.
+	files := map[string]time.Duration{
+		"c.xml": -3 * time.Hour,
+		"b.xml": -2 * time.Hour,
+		"a.xml": -1 * time.Hour,
+		"d.xml": -1 * time.Hour,
+	}
+	for name, age := range files {
+		path := filepath.Join(dir, name)
+		mustWriteTestFile(t, path)
+		if err := os.Chtimes(path, now.Add(age), now.Add(age)); err != nil {
+			t.Fatalf("Chtimes(%q) error = %v", path, err)
+		}
+	}
+
+	got, err := resolveFilesFromInput(config.Input{
+		Name:      "curves",
+		Directory: dir,
+		Mode:      "new_files",
+		Include:   []string{"*.xml"},
+	})
+	if err != nil {
+		t.Fatalf("resolveFilesFromInput() error = %v", err)
+	}
+	want := []string{"c.xml", "b.xml", "a.xml", "d.xml"}
+	if len(got) != len(want) {
+		t.Fatalf("files = %v, want %v", got, want)
+	}
+	for i := range want {
+		if filepath.Base(got[i]) != want[i] {
+			t.Fatalf("files = %v, want %v", got, want)
+		}
+	}
+}
+
 func mustWriteTestFile(t *testing.T, path string) {
 	t.Helper()
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadValidConfig(t *testing.T) {
@@ -582,5 +583,42 @@ func TestValidateReadingsNotRequiredWhenOutputDisabled(t *testing.T) {
 	cfg := &Config{Inputs: []Input{input}}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
+	}
+}
+
+func TestValidateNewFiles(t *testing.T) {
+	t.Parallel()
+
+	base := func(mode, stateDir, since string) *Config {
+		return &Config{Inputs: []Input{{
+			Name:            "curves",
+			Directory:       "/tmp/curves",
+			Mode:            mode,
+			StateDirectory:  stateDir,
+			ModifiedSince:   since,
+			TimestampColumn: "ts",
+			Include:         []string{"*.xml"},
+		}}}
+	}
+	for _, tc := range []struct {
+		name, mode, stateDir, since string
+		ok                          bool
+	}{
+		{"state directory and no date", "new_files", "/var/lib/fc", "", true},
+		{"date only", "new_files", "/var/lib/fc", "2026-12-21", true},
+		{"RFC 3339", "new_files", "/var/lib/fc", "2026-12-21T00:00:00-03:00", true},
+		{"no state directory", "new_files", "", "", false},
+		{"bad date", "new_files", "/var/lib/fc", "21-12-2026", false},
+		{"modified_since with another mode", "all", "", "2026-12-21", false},
+	} {
+		err := base(tc.mode, tc.stateDir, tc.since).Validate()
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: Validate() error = %v, want ok=%v", tc.name, err, tc.ok)
+		}
+	}
+
+	got, err := (Input{ModifiedSince: "2026-12-21"}).ModifiedSinceTime()
+	if err != nil || !got.Equal(time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("ModifiedSinceTime() = %v, %v; want 2026-12-21 00:00 UTC", got, err)
 	}
 }

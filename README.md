@@ -96,6 +96,7 @@ En ese caso el collector:
 - `latest`: procesa solo el archivo con `mtime` más reciente
 - `last_n_files`: procesa los `N` archivos con `mtime` más reciente usando `last_n_files`
 - `growing_file`: procesa solo el archivo mas reciente, persiste estado de lectura y retoma desde el ultimo offset confirmado
+- `new_files`: procesa solo los archivos que esa salida todavía no leyó, del más antiguo al más nuevo (ver más abajo)
 
 Para archivos historicos acumulativos tipo `CR1000X`, se puede usar:
 
@@ -118,6 +119,34 @@ En `growing_file` el collector:
 - reprocesa por defecto las ultimas `5` filas para tolerar cortes breves
 - si el archivo no cambio, no lo relee
 - si el archivo se achica o cambia de nombre, reinicia desde el comienzo
+
+### `new_files`
+
+Para directorios que reciben un archivo nuevo por medición o por día (curvas I-V en XML, archivos diarios), sin releer en cada corrida los que ya se escribieron:
+
+```yaml
+inputs:
+  - name: curvas_iv
+    directory: /ruta/a/curves
+    file_type: xml
+    mode: new_files
+    state_directory: /var/lib/atamostec/file-collector/state   # obligatorio en este modo
+    modified_since: "2026-12-21"   # opcional: ignora los archivos modificados antes
+    include:
+      - "*.xml"
+```
+
+En `new_files` el collector:
+
+- guarda, por `input + tabla destino`, el nombre, el tamaño y la fecha de modificación de cada archivo escrito (`<hash>.files.json` en `state_directory`, junto al estado de `growing_file`);
+- lee los archivos nuevos y los que cambiaron de tamaño o de fecha (un archivo reescrito se vuelve a leer), del más antiguo al más nuevo;
+- registra sin leerlos los archivos vacíos: si después se escriben, cambian de tamaño y se leen;
+- no marca un archivo que falló: se reintenta en la corrida siguiente;
+- carga el estado en memoria al empezar y lo guarda completo cada 30 segundos y al terminar, en un archivo temporal que reemplaza al anterior con `rename`, así que un corte deja el estado anterior o el nuevo, nunca uno a medias; lo leído desde el último guardado se vuelve a leer;
+- borra del estado los archivos que ya no están en el directorio o que quedaron antes de `modified_since`;
+- si no hay nada nuevo, no se conecta a la base.
+
+Perder el archivo de estado no pierde datos: la corrida siguiente vuelve a leer todos los archivos (desde `modified_since`, si está), y la salida decide qué hacer con las filas repetidas (`on_conflict` en `timescaledb`; `postgres_readings` no toca las filas sin cambios). Por eso conviene `modified_since` al pasar a este modo un directorio cuya historia ya está cargada. Como referencia, con 117 000 archivos y su estado completo, una corrida sin archivos nuevos tarda ~0,6 s y el estado ocupa ~8,5 MB.
 
 **Ultima linea incompleta**: el archivo mas reciente de cada corrida (el que puede seguir creciendo o estar descargandose, p. ej. por `lftp ... get -c`) no se lee hasta su ultimo `\n`: una linea sin salto de linea final se deja sin consumir y se toma completa en una corrida posterior (se registra como `skipped_row ... unterminated last line held`). Asi `on_conflict: do_nothing` no puede dejar un valor truncado para siempre. Los archivos anteriores (cerrados) se leen completos.
 

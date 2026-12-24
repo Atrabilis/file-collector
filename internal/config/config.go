@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -17,6 +18,7 @@ type Input struct {
 	Mode                   string                   `yaml:"mode"`
 	LastNFiles             int                      `yaml:"last_n_files"`
 	StateDirectory         string                   `yaml:"state_directory"`
+	ModifiedSince          string                   `yaml:"modified_since"`
 	ReplayLines            int                      `yaml:"replay_lines"`
 	Concurrency            int                      `yaml:"concurrency"`
 	SkipLines              int                      `yaml:"skip_lines"`
@@ -198,6 +200,9 @@ func (c *Config) Validate() error {
 		}
 		if input.Mode == "last_n_files" && input.LastNFiles <= 0 {
 			return fmt.Errorf("input %q with mode %q requires last_n_files > 0", input.Name, input.Mode)
+		}
+		if err := validateNewFiles(input); err != nil {
+			return err
 		}
 		if input.Mode == "growing_file" {
 			if input.ReplayLines < 0 {
@@ -426,11 +431,48 @@ func isSupportedFileType(value string) bool {
 
 func isSupportedMode(value string) bool {
 	switch strings.TrimSpace(value) {
-	case "all", "latest", "last_n_files", "growing_file":
+	case "all", "latest", "last_n_files", "growing_file", "new_files":
 		return true
 	default:
 		return false
 	}
+}
+
+// modifiedSinceLayouts are the accepted forms of modified_since.
+var modifiedSinceLayouts = []string{time.RFC3339, "2006-01-02"}
+
+// ModifiedSinceTime returns modified_since as a time; zero when it is not set.
+// A date alone means midnight UTC.
+func (i Input) ModifiedSinceTime() (time.Time, error) {
+	value := strings.TrimSpace(i.ModifiedSince)
+	if value == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range modifiedSinceLayouts {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("modified_since %q is neither RFC 3339 nor YYYY-MM-DD", i.ModifiedSince)
+}
+
+// validateNewFiles checks the settings of the new_files mode. Its state must be
+// in a directory the operator chose: the default one may not survive a restart,
+// and losing the state makes the next run read every file again.
+func validateNewFiles(input Input) error {
+	if input.Mode != "new_files" {
+		if strings.TrimSpace(input.ModifiedSince) != "" {
+			return fmt.Errorf("input %q: modified_since is only valid with mode new_files", input.Name)
+		}
+		return nil
+	}
+	if strings.TrimSpace(input.StateDirectory) == "" {
+		return fmt.Errorf("input %q with mode new_files requires state_directory", input.Name)
+	}
+	if _, err := input.ModifiedSinceTime(); err != nil {
+		return fmt.Errorf("input %q: %w", input.Name, err)
+	}
+	return nil
 }
 
 func isSupportedOutputType(value string) bool {
