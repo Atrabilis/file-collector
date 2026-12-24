@@ -6,6 +6,16 @@ Older releases used date tags (`vYYYY.MM.DD-<topic>`, e.g. `v2026.10.13-linehold
 part of the SemVer sequence. Note that SemVer-aware tools sort them above v1.x (they parse as major 2026), so pin
 releases by exact tag.
 
+## Unreleased
+
+### Added
+
+- `new_files` mode: reads only the files this output has not read yet, oldest first. Each output keeps, in `state_directory` (required for this mode), the name, size and modification time of every file it wrote (`<hash>.files.json`, next to the `growing_file` state); a file whose size or modification time changes is read again, and a zero-byte file is recorded without reading it. The state is loaded into memory at the start of the run and written atomically every 30 seconds and at the end, so a run that stops early only reads again the files since the last save; losing the state file only means reading the files again. Entries of files that are no longer listed are dropped. Optional `modified_since` (RFC 3339 or `YYYY-MM-DD`) ignores older files, e.g. to start on a directory whose history is already loaded. A run with nothing new does not connect to the database.
+
+### Changed
+
+- Files are stat'ed once when sorted by modification time (it was twice per comparison); the order is the same.
+
 ## v1.1.0 (2026-12-23)
 
 ### Added

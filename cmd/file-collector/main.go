@@ -225,6 +225,12 @@ func runReadFromConfig(configPath, inputName string, maxPreviewRows int) error {
 				fmt.Printf("  state_directory: %s\n", input.StateDirectory)
 			}
 		}
+		if input.Mode == "new_files" {
+			fmt.Printf("  state_directory: %s\n", input.StateDirectory)
+			if strings.TrimSpace(input.ModifiedSince) != "" {
+				fmt.Printf("  modified_since: %s\n", input.ModifiedSince)
+			}
+		}
 		fmt.Printf("  timestamp_column: %s\n", input.TimestampColumn)
 		if input.Delimiter != "" {
 			fmt.Printf("  delimiter: %q\n", input.Delimiter)
@@ -412,7 +418,9 @@ func resolveFilesFromInput(input config.Input) ([]string, error) {
 	}
 
 	if len(files) > 1 {
-		sortFilesByModTimeDesc(files)
+		// new_files reads oldest first, so the state follows the order the files
+		// were produced; the other modes take the newest.
+		sortFilesByModTime(files, input.Mode != "new_files")
 	}
 
 	if (input.Mode == "latest" || input.Mode == "growing_file") && len(files) > 1 {
@@ -425,17 +433,27 @@ func resolveFilesFromInput(input config.Input) ([]string, error) {
 	return files, nil
 }
 
-func sortFilesByModTimeDesc(files []string) {
+// sortFilesByModTime sorts files by modification time, newest first when desc
+// is set. Each file is stat'ed once. Files that cannot be stat'ed, and files
+// with the same time, are ordered by path in the same direction.
+func sortFilesByModTime(files []string, desc bool) {
+	modTimes := make(map[string]time.Time, len(files))
+	for _, f := range files {
+		if info, err := os.Stat(f); err == nil {
+			modTimes[f] = info.ModTime()
+		}
+	}
 	sort.Slice(files, func(i, j int) bool {
-		leftInfo, leftErr := os.Stat(files[i])
-		rightInfo, rightErr := os.Stat(files[j])
-		if leftErr != nil || rightErr != nil {
-			return files[i] > files[j]
+		left, right := files[i], files[j]
+		if !desc {
+			left, right = right, left
 		}
-		if leftInfo.ModTime().Equal(rightInfo.ModTime()) {
-			return files[i] > files[j]
+		leftTime, leftOK := modTimes[left]
+		rightTime, rightOK := modTimes[right]
+		if !leftOK || !rightOK || leftTime.Equal(rightTime) {
+			return left > right
 		}
-		return leftInfo.ModTime().After(rightInfo.ModTime())
+		return leftTime.After(rightTime)
 	})
 }
 

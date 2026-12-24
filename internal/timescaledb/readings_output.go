@@ -34,6 +34,19 @@ func WriteInputFilesToReadings(ctx context.Context, input config.Input, output c
 		return nil, err
 	}
 
+	// new_files: keep only what this output has not read yet. With nothing to
+	// read, the run does not connect to the database at all.
+	var tracker *readFilesTracker
+	if input.Mode == "new_files" {
+		tracker, files, err = planNewFiles(input, output, files)
+		if err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			return &WriteResult{}, tracker.save()
+		}
+	}
+
 	db, err := sql.Open("pgx", connCfg.DSN())
 	if err != nil {
 		return nil, err
@@ -56,7 +69,7 @@ func WriteInputFilesToReadings(ctx context.Context, input config.Input, output c
 	var firstErr error
 	growingFile := newestFile(files)
 	for _, filePath := range files {
-		fmt.Printf("  file_started: %s\n", filepath.Base(filePath))
+		printFileStarted(tracker, filePath)
 		fileStartedAt := time.Now()
 		fileOpts := opts
 		fileOpts.HoldUnterminatedLastLine = filePath == growingFile
@@ -70,6 +83,12 @@ func WriteInputFilesToReadings(ctx context.Context, input config.Input, output c
 		}
 		result.RowsInserted += written
 		fmt.Printf("  file_completed: %s rows_written=%d elapsed=%s\n", filepath.Base(filePath), written, time.Since(fileStartedAt).Round(time.Millisecond))
+		if err := markFileRead(tracker, filePath); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if err := saveReadFiles(tracker); err != nil && firstErr == nil {
+		firstErr = err
 	}
 	return result, firstErr
 }

@@ -284,3 +284,94 @@ func TestE2EReadingsContractCheck(t *testing.T) {
 		t.Fatalf("the typed output must still be written, got %d rows\n%s", n, out)
 	}
 }
+
+// Daily files read with new_files, to a typed table and to the readings table
+// in the same run: each output records what it read, a second run reads
+// nothing, a rewritten file and a new one are read on the next run, a file
+// older than modified_since is never read and an empty file is recorded
+// without reading.
+func TestE2ENewFilesReadsOnlyNewAndChangedFiles(t *testing.T) {
+	e := setupE2E(t)
+	e.createTable(t, "pvstand", map[string]string{"Pmax": "DOUBLE PRECISION"})
+	e.createReadingsTable(t, false)
+
+	dataDir, stateDir := t.TempDir(), t.TempDir()
+	day := func(d, pmax string) string {
+		return "Date\ttime\tPmax\n" +
+			d + "\t10:00:00\t" + pmax + "\n" +
+			d + "\t10:05:00\t" + pmax + "\n"
+	}
+	since := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	writeFile(t, filepath.Join(dataDir, "a.iud"), day("24.10.2026", "240.0"), since.Add(-time.Hour))
+	writeFile(t, filepath.Join(dataDir, "b.iud"), day("25.10.2026", "250.0"), since.Add(24*time.Hour))
+	writeFile(t, filepath.Join(dataDir, "c.iud"), day("26.10.2026", "260.0"), since.Add(48*time.Hour))
+	writeFile(t, filepath.Join(dataDir, "empty.iud"), "", since.Add(49*time.Hour))
+
+	configPath := filepath.Join(t.TempDir(), "pvstand.yml")
+	writeFile(t, configPath, fmt.Sprintf(`inputs:
+  - name: e2e__pvstand
+    directory: %s
+    mode: new_files
+    state_directory: %s
+    modified_since: "2026-10-25"
+    timestamp_column: ts
+    timestamp_source_columns: [Date, time]
+    timestamp_layouts: ["02.01.2006 15:04:05"]
+    include: ["*.iud"]
+    columns:
+      "Pmax": {type: float64}
+    readings:
+      source: pvstand_iv
+      plant: site_a
+      device: module_1
+`, dataDir, stateDir)+e.storageBlock("pvstand", "do_nothing")+e.readingsOutput("readings", "readings"), time.Time{})
+
+	out := e.write(t, configPath, "e2e__pvstand")
+	if got := strings.Count(out, "new_files: to_read=2 (new=2 changed=0) unchanged=0 empty=1 older=1"); got != 2 {
+		t.Fatalf("expected the same plan for both outputs, got %d\n%s", got, out)
+	}
+	if n := e.count(t, "pvstand"); n != 4 {
+		t.Fatalf("typed table: expected the 4 rows of b and c, got %d\n%s", n, out)
+	}
+	if n := e.count(t, "readings"); n != 4 {
+		t.Fatalf("readings table: expected 4 rows, got %d\n%s", n, out)
+	}
+	states, _ := filepath.Glob(filepath.Join(stateDir, "*.files.json"))
+	if len(states) != 2 {
+		t.Fatalf("expected one read-files state per output, got %v", states)
+	}
+
+	out = e.write(t, configPath, "e2e__pvstand")
+	if got := strings.Count(out, "new_files: to_read=0 (new=0 changed=0) unchanged=3 empty=0 older=1"); got != 2 {
+		t.Fatalf("second run must read nothing\n%s", out)
+	}
+	if strings.Contains(out, "file_started") {
+		t.Fatalf("second run read a file\n%s", out)
+	}
+
+	// c is rewritten with another value and d appears: both are read; the
+	// readings table takes the new value, the typed table (do_nothing) keeps
+	// the old one.
+	writeFile(t, filepath.Join(dataDir, "c.iud"), day("26.10.2026", "999.5"), since.Add(50*time.Hour))
+	writeFile(t, filepath.Join(dataDir, "d.iud"), day("27.10.2026", "270.0"), since.Add(72*time.Hour))
+	out = e.write(t, configPath, "e2e__pvstand")
+	if got := strings.Count(out, "new_files: to_read=2 (new=1 changed=1) unchanged=2 empty=0 older=1"); got != 2 {
+		t.Fatalf("third run must read c (changed) and d (new)\n%s", out)
+	}
+	if !strings.Contains(out, "file_started: c.iud reason=changed") || !strings.Contains(out, "file_started: d.iud reason=new") {
+		t.Fatalf("expected the reason of each file\n%s", out)
+	}
+	if n := e.count(t, "readings"); n != 6 {
+		t.Fatalf("readings table: expected 6 rows, got %d\n%s", n, out)
+	}
+	var readingsPmax, typedPmax float64
+	if err := e.db.QueryRow(`SELECT (payload->'fields'->>'Pmax')::float8 FROM ` + e.schema + `.readings WHERE ts = '2026-10-26 10:00:00+00'`).Scan(&readingsPmax); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.QueryRow(`SELECT pmax FROM ` + e.schema + `.pvstand WHERE ts = '2026-10-26 10:00:00+00'`).Scan(&typedPmax); err != nil {
+		t.Fatal(err)
+	}
+	if readingsPmax != 999.5 || typedPmax != 260 {
+		t.Fatalf("Pmax readings=%v typed=%v, want 999.5 and 260", readingsPmax, typedPmax)
+	}
+}
