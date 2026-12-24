@@ -6,7 +6,7 @@ Older releases used date tags (`vYYYY.MM.DD-<topic>`, e.g. `v2026.10.13-linehold
 part of the SemVer sequence. Note that SemVer-aware tools sort them above v1.x (they parse as major 2026), so pin
 releases by exact tag.
 
-## Unreleased
+## v1.2.0 (2026-12-24)
 
 ### Added
 
