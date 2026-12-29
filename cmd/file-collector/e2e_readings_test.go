@@ -248,6 +248,15 @@ func TestE2EReadingsPartitionedSubdevicesAndCorrections(t *testing.T) {
 	if power != 10.75 {
 		t.Fatalf("corrected value = %v, want 10.75", power)
 	}
+	// The rows read again without changes are not even locked: a lock sets xmax
+	// and is written to the WAL. Only the replaced row has it set.
+	var touched string
+	if err := e.db.QueryRow(`SELECT coalesce(string_agg(record_key, ',' ORDER BY record_key), '') FROM ` + e.schema + `.readings WHERE xmax::text <> '0'`).Scan(&touched); err != nil {
+		t.Fatal(err)
+	}
+	if touched != "2" {
+		t.Fatalf("rows touched by the second read = %q, want only the corrected one (2)", touched)
+	}
 }
 
 // A table that does not meet the contract stops that output with a clear
