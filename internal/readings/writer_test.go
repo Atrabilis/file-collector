@@ -78,13 +78,18 @@ func TestInsertSQL(t *testing.T) {
 	tbl := &Table{
 		target:        `"bronze"."readings"`,
 		columns:       []string{"source", "plant", "device", "subdevice", "ts", "record_key", "payload", "protocol", "raw", "collector_version"},
+		types:         []string{"text", "text", "text", "text", "timestamp with time zone", "text", "jsonb", "text", "bytea", "text"},
 		hasIngestedAt: true,
 	}
 	got := tbl.insertSQL(2)
 	for _, want := range []string{
-		`INSERT INTO "bronze"."readings" AS t (source, plant, device, subdevice, ts, record_key, payload, protocol, raw, collector_version, ingested_at) VALUES ($1, `,
-		`$10, now()), ($11, `,
-		`$20, now()) ON CONFLICT (source, plant, device, subdevice, ts, record_key) DO UPDATE SET `,
+		`INSERT INTO "bronze"."readings" AS t (source, plant, device, subdevice, ts, record_key, payload, protocol, raw, collector_version, ingested_at) SELECT v.source, `,
+		`v.collector_version, now() FROM (VALUES ($1::text, `,
+		`$5::timestamp with time zone, $6::text, $7::jsonb, $8::text, $9::bytea, $10::text), ($11::text, `,
+		`$20::text)) AS v (source, `,
+		// Rows already stored with the same content never reach ON CONFLICT.
+		` WHERE (SELECT (c.payload, c.protocol, c.raw) IS NOT DISTINCT FROM (v.payload, v.protocol, v.raw) FROM "bronze"."readings" AS c WHERE c.source = v.source AND `,
+		`c.record_key = v.record_key) IS NOT TRUE ON CONFLICT (source, plant, device, subdevice, ts, record_key) DO UPDATE SET `,
 		`payload = EXCLUDED.payload, protocol = EXCLUDED.protocol, raw = EXCLUDED.raw, collector_version = EXCLUDED.collector_version, ingested_at = now()`,
 		// collector_version is written but does not count as a change.
 		` WHERE (t.payload, t.protocol, t.raw) IS DISTINCT FROM (EXCLUDED.payload, EXCLUDED.protocol, EXCLUDED.raw)`,

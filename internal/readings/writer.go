@@ -57,6 +57,7 @@ type Reading struct {
 type Table struct {
 	target        string   // quoted schema.table
 	columns       []string // insert columns, in argument order
+	types         []string // SQL type of each of columns, to cast the arguments
 	hasIngestedAt bool
 	// Skipped lists the optional columns the table does not have; they are
 	// not written.
@@ -69,6 +70,7 @@ func (t *Table) Target() string { return t.target }
 type columnInfo struct {
 	notNull    bool
 	hasDefault bool
+	sqlType    string // as format_type prints it
 }
 
 // Prepare checks schema.table against the readings contract:
@@ -135,13 +137,16 @@ func Prepare(ctx context.Context, db *sql.DB, schema, table string) (*Table, err
 			t.Skipped = append(t.Skipped, c)
 		}
 	}
+	for _, c := range t.columns {
+		t.types = append(t.types, cols[c].sqlType)
+	}
 	_, t.hasIngestedAt = cols["ingested_at"]
 	return t, nil
 }
 
 func tableColumns(ctx context.Context, db *sql.DB, schema, table string) (map[string]columnInfo, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT a.attname, a.attnotnull, a.atthasdef
+		SELECT a.attname, a.attnotnull, a.atthasdef, format_type(a.atttypid, a.atttypmod)
 		  FROM pg_attribute a
 		  JOIN pg_class c ON c.oid = a.attrelid
 		  JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -155,7 +160,7 @@ func tableColumns(ctx context.Context, db *sql.DB, schema, table string) (map[st
 	for rows.Next() {
 		var name string
 		var info columnInfo
-		if err := rows.Scan(&name, &info.notNull, &info.hasDefault); err != nil {
+		if err := rows.Scan(&name, &info.notNull, &info.hasDefault, &info.sqlType); err != nil {
 			return nil, err
 		}
 		cols[name] = info
@@ -256,31 +261,43 @@ func dedupe(rows []Reading) []Reading {
 	return out
 }
 
+// insertSQL builds the upsert of rowCount rows. Rows that are already in the
+// table with the same content are filtered out before the INSERT: ON CONFLICT
+// DO UPDATE locks the existing row even when its WHERE discards the update, and
+// every lock is written to the WAL (a full page the first time after a
+// checkpoint), so reading a file again would write its whole size over again.
+// The comparison is a scalar subquery on the key and not NOT EXISTS, so the
+// planner cannot turn it into a join that scans the table: it is one index
+// lookup per row. ON CONFLICT still decides for the rows that go through.
 func (t *Table) insertSQL(rowCount int) string {
 	insertCols := append([]string(nil), t.columns...)
+	selected := make([]string, 0, len(t.columns)+1)
+	for _, c := range t.columns {
+		selected = append(selected, "v."+c)
+	}
 	if t.hasIngestedAt {
 		insertCols = append(insertCols, "ingested_at")
+		selected = append(selected, "now()")
 	}
 
 	groups := make([]string, 0, rowCount)
 	n := 1
 	for range rowCount {
-		values := make([]string, 0, len(insertCols))
-		for range t.columns {
-			values = append(values, fmt.Sprintf("$%d", n))
+		values := make([]string, 0, len(t.columns))
+		for i := range t.columns {
+			values = append(values, fmt.Sprintf("$%d::%s", n, t.types[i]))
 			n++
-		}
-		if t.hasIngestedAt {
-			values = append(values, "now()")
 		}
 		groups = append(groups, "("+strings.Join(values, ", ")+")")
 	}
 
 	isKey := map[string]bool{}
+	sameKey := make([]string, 0, len(KeyColumns))
 	for _, c := range KeyColumns {
 		isKey[c] = true
+		sameKey = append(sameKey, "c."+c+" = v."+c)
 	}
-	var set, current, incoming []string
+	var set, current, incoming, stored, read []string
 	for _, c := range t.columns {
 		if isKey[c] {
 			continue
@@ -289,13 +306,19 @@ func (t *Table) insertSQL(rowCount int) string {
 		if comparedColumns[c] {
 			current = append(current, "t."+c)
 			incoming = append(incoming, "EXCLUDED."+c)
+			stored = append(stored, "c."+c)
+			read = append(read, "v."+c)
 		}
 	}
 	if t.hasIngestedAt {
 		set = append(set, "ingested_at = now()")
 	}
-	return fmt.Sprintf("INSERT INTO %s AS t (%s) VALUES %s ON CONFLICT (%s) DO UPDATE SET %s WHERE (%s) IS DISTINCT FROM (%s)",
-		t.target, strings.Join(insertCols, ", "), strings.Join(groups, ", "),
+	return fmt.Sprintf("INSERT INTO %s AS t (%s) SELECT %s FROM (VALUES %s) AS v (%s)"+
+		" WHERE (SELECT (%s) IS NOT DISTINCT FROM (%s) FROM %s AS c WHERE %s) IS NOT TRUE"+
+		" ON CONFLICT (%s) DO UPDATE SET %s WHERE (%s) IS DISTINCT FROM (%s)",
+		t.target, strings.Join(insertCols, ", "), strings.Join(selected, ", "),
+		strings.Join(groups, ", "), strings.Join(t.columns, ", "),
+		strings.Join(stored, ", "), strings.Join(read, ", "), t.target, strings.Join(sameKey, " AND "),
 		strings.Join(KeyColumns, ", "), strings.Join(set, ", "),
 		strings.Join(current, ", "), strings.Join(incoming, ", "))
 }

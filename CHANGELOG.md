@@ -6,6 +6,12 @@ Older releases used date tags (`vYYYY.MM.DD-<topic>`, e.g. `v2026.10.13-linehold
 part of the SemVer sequence. Note that SemVer-aware tools sort them above v1.x (they parse as major 2026), so pin
 releases by exact tag.
 
+## v1.2.1 (2026-12-29)
+
+### Fixed
+
+- `postgres_readings`: a row read again with the same content no longer locks the stored one. `ON CONFLICT DO UPDATE` locks the existing row even when its `WHERE` discards the update, and each lock goes to the WAL, so modes that read whole files again (`last_n_files`, `latest`, a file that grows in `new_files`) wrote far more WAL than data. Identical rows are now filtered out before the `INSERT`, with one key lookup per row. What is stored does not change.
+
 ## v1.2.0 (2026-12-24)
 
 ### Added
