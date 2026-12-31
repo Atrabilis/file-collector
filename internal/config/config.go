@@ -150,6 +150,9 @@ type Config struct {
 	Inputs []Input `yaml:"inputs"`
 }
 
+// sourceRE is what a source may contain: the names of partitions are built from it.
+var sourceRE = regexp.MustCompile(`^[a-z0-9_]+$`)
+
 var prometheusMetricNameRE = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
 var prometheusLabelNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
@@ -395,6 +398,9 @@ func validateReadings(input Input) error {
 	cfg := input.Readings
 	if strings.TrimSpace(cfg.Source) == "" {
 		return fmt.Errorf("input %q has a postgres_readings output and requires readings.source", input.Name)
+	}
+	if !sourceRE.MatchString(cfg.Source) {
+		return fmt.Errorf("input %q readings.source must have only lowercase letters, digits and underscores, got %q", input.Name, cfg.Source)
 	}
 	if strings.TrimSpace(cfg.Plant) == "" {
 		return fmt.Errorf("input %q has a postgres_readings output and requires readings.plant", input.Name)

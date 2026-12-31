@@ -15,6 +15,7 @@ releases by exact tag.
 
 ### Changed
 
+- `readings.source` must have only lowercase letters, digits and underscores, because the names of partitions are built from it.
 - `path` inside `columns` is no longer a known key; it never had any effect.
 
 - README rewritten in English after the [Standard Readme](https://github.com/RichardLitt/standard-readme) specification. The reference moved to `docs/configuration.md`, `docs/reading-modes.md` and `docs/storage.md`, with the keys that were not documented, and building and testing to `CONTRIBUTING.md`.

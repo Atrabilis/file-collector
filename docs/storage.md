@@ -56,8 +56,10 @@ in the file.
 | Column of type `json` or `jsonb` | JSON |
 
 **Table check.** The table needs the six columns of the key, `payload`, and a primary key or unique index on the six. The
-output fails if any is missing. Without the other columns it works, and says which ones it does not write. The table can
-be partitioned.
+output fails if any is missing. Without the other columns it works, and says which ones it does not write.
+
+**Partitions.** A large table can be partitioned, for example by `source` and year, with names such as
+`readings__weather_station__2026`. The statements are in [`sql/readings/readings.sql`](../sql/readings/readings.sql).
 
 ## `timescaledb`
 

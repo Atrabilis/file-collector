@@ -551,6 +551,8 @@ func TestValidatePostgresReadingsRejects(t *testing.T) {
 	noHost.HostEnv = ""
 	cases := map[string]Input{
 		"missing source":     readingsInput(ReadingsConfig{Plant: "site"}, readingsConnection),
+		"source with dash":   readingsInput(ReadingsConfig{Source: "weather-station", Plant: "site"}, readingsConnection),
+		"source in capitals": readingsInput(ReadingsConfig{Source: "Meteo", Plant: "site"}, readingsConnection),
 		"missing plant":      readingsInput(ReadingsConfig{Source: "meteo"}, readingsConnection),
 		"unknown record_key": readingsInput(ReadingsConfig{Source: "meteo", Plant: "site", RecordKey: "row"}, readingsConnection),
 		"missing host":       readingsInput(ReadingsConfig{Source: "meteo", Plant: "site"}, noHost),

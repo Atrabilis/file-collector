@@ -151,7 +151,7 @@ Identity of the rows. Required by the `postgres_readings` output.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `source` | text | | Data stream the rows belong to. Required |
+| `source` | lowercase letters, digits and `_` | | Data stream the rows belong to, e.g. `weather_station`. The limit on the characters is because the names of [partitions](storage.md#postgres_readings) are built from it. Required |
 | `plant` | text | | Site the files come from. Required |
 | `device` | text | the file name | Device the rows come from |
 | `subdevice_column` | text | | Column whose value identifies a part of the device, e.g. the address of an inverter |
