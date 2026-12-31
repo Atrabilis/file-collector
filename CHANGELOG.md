@@ -8,7 +8,14 @@ releases by exact tag.
 
 ## Unreleased
 
+### Added
+
+- Keys that the collector does not know, such as a misspelled `delimeter`, are reported with their line by `read` and `write`. They are still ignored.
+- `docs/configuration.md` lists the values each key accepts. A test fails when a key is not documented.
+
 ### Changed
+
+- `path` inside `columns` is no longer a known key; it never had any effect.
 
 - README rewritten in English after the [Standard Readme](https://github.com/RichardLitt/standard-readme) specification. The reference moved to `docs/configuration.md`, `docs/reading-modes.md` and `docs/storage.md`, with the keys that were not documented, and building and testing to `CONTRIBUTING.md`.
 - `config/config.yml` is now `examples/config.yml`, with two generic inputs.
