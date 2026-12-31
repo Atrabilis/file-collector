@@ -101,6 +101,17 @@ func runRead(args []string) error {
 	return nil
 }
 
+// loadConfig loads the configuration and warns about the keys the collector
+// does not know, before validating: a misspelled key may be why it is invalid.
+func loadConfig(path string) (*config.Config, error) {
+	if unknown, err := config.UnknownKeys(path, config.Config{}); err == nil {
+		for _, message := range unknown {
+			fmt.Printf("WARNING: %s %s\n", path, message)
+		}
+	}
+	return config.Load(path)
+}
+
 func runWrite(args []string) error {
 	fs := flag.NewFlagSet("write", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -118,7 +129,7 @@ func runWrite(args []string) error {
 		return fmt.Errorf("--input is required")
 	}
 
-	cfg, err := config.Load(*configPath)
+	cfg, err := loadConfig(*configPath)
 	if err != nil {
 		return err
 	}
@@ -195,7 +206,7 @@ func writeOutput(input config.Input, output config.Output, files []string) error
 }
 
 func runReadFromConfig(configPath, inputName string, maxPreviewRows int) error {
-	cfg, err := config.Load(configPath)
+	cfg, err := loadConfig(configPath)
 	if err != nil {
 		return err
 	}

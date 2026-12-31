@@ -62,7 +62,6 @@ type ReadingsConfig struct {
 
 type ColumnConfig struct {
 	Type string `yaml:"type"`
-	Path string `yaml:"path"`
 }
 
 type XMLConfig struct {

@@ -4,8 +4,14 @@ Reference of the YAML file given with `--config`. There is a short example in th
 longer one in [`examples/config.yml`](../examples/config.yml).
 
 The file has one key, `inputs`, with a list of inputs. The whole file is validated before reading anything, also for
-`read`: one invalid input stops them all. Keys that the collector does not know are ignored without a warning, so check a
-new input with `file-collector read --config config.yml`.
+`read`: one invalid input stops them all. Check a new input with `file-collector read --config config.yml`.
+
+In the tables, **Values** lists everything a key accepts. A key without a default, and not marked as required, can be left
+out. Keys that the collector does not know are ignored, with a warning:
+
+```text
+WARNING: config.yml line 4: unknown key "delimeter" in "inputs"; it is ignored
+```
 
 - [Which files](#which-files)
 - [Lines and columns](#lines-and-columns)
@@ -18,28 +24,28 @@ new input with `file-collector read --config config.yml`.
 
 ## Which files
 
-| Key | Default | Meaning |
-|---|---|---|
-| `name` | | Name of the input, used with `--input`. Required |
-| `directory` | | Where the files are. Subdirectories are not read. Required |
-| `include` | | List of patterns the file name must match, e.g. `"*_power.txt"`. Required |
-| `exclude` | | List of patterns for the files to leave out, among the included ones |
-| `mode` | `all` | `growing_file`, `new_files`, `last_n_files`, `latest` or `all`. See [Reading modes](reading-modes.md) |
-| `last_n_files` | | How many files, in the mode of that name. Required there |
-| `replay_lines` | `5` | Lines read again in each run of `growing_file`. `0` also means 5 |
-| `modified_since` | | Only in `new_files`: leaves out files modified before this date (`2026-12-21`, midnight UTC) or time (RFC 3339) |
-| `state_directory` | `~/.local/state/file-collector` | Where `growing_file` and `new_files` remember what they read. Required in `new_files` |
-| `concurrency` | `1` | Files read at the same time. Only in mode `all` with a `timescaledb` output |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `name` | text | | Name of the input, used with `--input`. Required |
+| `directory` | path | | Where the files are. Subdirectories are not read. Required |
+| `include` | list of patterns, with `*`, `?` and `[a-z]` | | List of patterns the file name must match, e.g. `"*_power.txt"`. Required |
+| `exclude` | list of patterns | | List of patterns for the files to leave out, among the included ones |
+| `mode` | `growing_file`, `new_files`, `last_n_files`, `latest`, `all` | `all` | Which files each run reads. See [Reading modes](reading-modes.md) |
+| `last_n_files` | 1 or more | | How many files, in the mode of that name. Required there |
+| `replay_lines` | 1 or more | `5` | Lines read again in each run of `growing_file` |
+| `modified_since` | date (`2026-12-21`) or RFC 3339 time | | Only in `new_files`: leaves out files modified before this moment. A date means midnight UTC |
+| `state_directory` | path | `~/.local/state/file-collector` | Where `growing_file` and `new_files` remember what they read. Required in `new_files` |
+| `concurrency` | 1 or more | `1` | Files read at the same time. Only in mode `all` with a `timescaledb` output |
 
 ## Lines and columns
 
-| Key | Default | Meaning |
-|---|---|---|
-| `file_type` | `tabular` | `tabular`, `xml` or `webdynsun`. See [File types](#file-types) |
-| `delimiter` | detected | One character. Without it, the most frequent of `;`, `,`, tab and `\|` in the header |
-| `decimal_comma` | `false` | Numbers use a comma for decimals |
-| `skip_lines` | `0` | Lines to skip before the header |
-| `header_columns` | | Names of the columns, for files without a header line |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `file_type` | `tabular`, `xml`, `webdynsun` | `tabular` | Format of the files; `columnar` is an old name for `tabular`. See [File types](#file-types) |
+| `delimiter` | one character | detected | Without it, the most frequent of `;`, `,`, tab and `\|` in the header |
+| `decimal_comma` | `true`, `false` | `false` | Numbers use a comma for decimals |
+| `skip_lines` | 0 or more | `0` | Lines to skip before the header |
+| `header_columns` | list of texts | | Names of the columns, for files without a header line |
 
 A line is skipped, and reported as `skipped_row`, when it has more or fewer columns than the header, contains NUL bytes,
 or its timestamp cannot be read.
@@ -48,12 +54,12 @@ Quotes around a value are removed, but a delimiter inside quotes still splits it
 
 ## Timestamps
 
-| Key | Default | Meaning |
-|---|---|---|
-| `timestamp_column` | | Column with the time of the row. Required |
-| `timestamp_source_columns` | | Columns that form the time together, e.g. `[Date, Time]`. They are joined with a space, and `timestamp_column` is then a new name that must not be in the file |
-| `timestamp_layouts` | `2006_01_02 15:04:05` and RFC 3339 | Formats to try, as [Go layouts](https://pkg.go.dev/time#pkg-constants): the date *2 January 2006, 15:04:05* written as the file writes dates. Required with `timestamp_source_columns` |
-| `timestamp_timezone` | `UTC` | Zone of times that do not carry one, e.g. `America/Santiago` |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `timestamp_column` | text | | Column with the time of the row. Required |
+| `timestamp_source_columns` | list of texts | | Columns that form the time together, e.g. `[Date, Time]`. They are joined with a space, and `timestamp_column` is then a new name that must not be in the file |
+| `timestamp_layouts` | list of [Go layouts](https://pkg.go.dev/time#pkg-constants) | `2006_01_02 15:04:05` and RFC 3339 | Formats to try. A layout is the date *2 January 2006, 15:04:05* written as the file writes dates. Required with `timestamp_source_columns` |
+| `timestamp_timezone` | [IANA name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) | `UTC` | Zone of times that do not carry one, e.g. `America/Santiago` |
 
 | In the file | Layout |
 |---|---|
@@ -103,7 +109,7 @@ The two lines after the names have no timestamp, so they are skipped.
 
 ### `xml`
 
-Each file is one row, made of the listed fields:
+Each file is one row, made of the ones listed in `fields`:
 
 ```yaml
 file_type: xml
@@ -116,11 +122,13 @@ xml:
     - {name: points, path: Test.Curve.Point, type: json}
 ```
 
-| Key | Meaning |
-|---|---|
-| `name` | Name of the field |
-| `path` | Elements from the root, separated by dots. `@name` at the end takes an attribute |
-| `type` | One of the types of [`columns`](#columns) |
+All the keys of a field are required:
+
+| Key | Values | Meaning |
+|---|---|---|
+| `name` | text | Name of the field |
+| `path` | text | Elements from the root, separated by dots. `@name` at the end takes an attribute |
+| `type` | any of [`columns`](#columns) | Type of the value |
 
 When a path matches several elements, `json`, `jsonb` and `string` keep all of them as a JSON list, and the other types
 take the first. Fields that are not in the file are left out.
@@ -130,10 +138,10 @@ take the first. Fields that are not in the file are left out.
 Files of WebdynSun gateways, plain or compressed (`.gz`), which list one inverter after another. `header_columns` is
 required, and the delimiter is `;` unless set.
 
-| Key of `webdynsun` | Default | Meaning |
-|---|---|---|
-| `address_column` | `addr` | Name for the address of the inverter, taken from the start of its block and added to each row |
-| `type_column` | | Name for the type of the inverter. Not added when it is empty |
+| Key of `webdynsun` | Values | Default | Meaning |
+|---|---|---|---|
+| `address_column` | text | `addr` | Name for the address of the inverter, taken from the start of its block and added to each row |
+| `type_column` | text | | Name for the type of the inverter. Not added when it is empty |
 
 Lines that cannot be read are skipped without a message.
 
@@ -141,38 +149,37 @@ Lines that cannot be read are skipped without a message.
 
 Identity of the rows. Required by the `postgres_readings` output.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `source` | | Data stream the rows belong to. Required |
-| `plant` | | Site the files come from. Required |
-| `device` | the file name | Device the rows come from |
-| `subdevice_column` | | Column whose value identifies a part of the device, e.g. the address of an inverter |
-| `record_key` | `""` | `line_number` keeps lines that repeat a timestamp as separate rows. With `""`, the last one wins |
-| `raw` | `false` | Store also the line as read. Not available for `xml` |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `source` | text | | Data stream the rows belong to. Required |
+| `plant` | text | | Site the files come from. Required |
+| `device` | text | the file name | Device the rows come from |
+| `subdevice_column` | text | | Column whose value identifies a part of the device, e.g. the address of an inverter |
+| `record_key` | `""`, `line_number` | `""` | `line_number` keeps lines that repeat a timestamp as separate rows. With `""`, the last one wins |
+| `raw` | `true`, `false` | `false` | Store also the line as read. Not available for `xml` |
 
 ## `storage`
 
-`storage.outputs` is a list, and `write` sends the rows to all the enabled ones. What each output writes is in
-[Storage](storage.md).
+`storage` has one key, `outputs`, with a list of outputs. `write` sends the rows to all the enabled ones.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `name` | | Name shown in the log. Required |
-| `type` | | `postgres_readings` or `timescaledb`. Required |
-| `enabled` | `false` | **Outputs are off unless this is `true`** |
-| `postgres_readings` or `timescaledb` | | Settings, in a block with the name of the type |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `name` | text | | Name shown in the log. Required |
+| `type` | `postgres_readings`, `timescaledb` | | How the rows are laid out. See [Storage](storage.md). Required |
+| `enabled` | `true`, `false` | `false` | **Outputs are off unless this is `true`** |
+| `postgres_readings` or `timescaledb` | block | | Settings, in a block with the name of the type |
 
 Settings of the block:
 
-| Key | Default | Meaning |
-|---|---|---|
-| `host`, `port`, `user`, `password`, `database` | | Connection values |
-| `host_env`, `port_env`, `user_env`, `password_env`, `database_env` | | The same, as names of environment variables. Each value needs one of the two forms; use this one for the password |
-| `schema` | `bronze` in `postgres_readings` | Schema of the table. Required in `timescaledb` |
-| `table` | `readings` in `postgres_readings` | Table. Required in `timescaledb` |
-| `sslmode` | `disable` | TLS mode of PostgreSQL. Use `require` or stricter when the server is not in a trusted network |
-| `batch_size` | `1000`; `5000` in `timescaledb` | Rows per `INSERT` |
-| `on_conflict` | `do_update` | Only in `timescaledb`: `do_update` or `do_nothing`. See [Storage](storage.md#timescaledb) |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `host`, `port`, `user`, `password`, `database` | text; `port`: 1 to 65535 | | Connection values |
+| `host_env`, `port_env`, `user_env`, `password_env`, `database_env` | name of a variable | | The same, as names of environment variables. Each value needs one of the two forms; use this one for the password |
+| `schema` | text | `bronze` in `postgres_readings` | Schema of the table. Required in `timescaledb` |
+| `table` | text | `readings` in `postgres_readings` | Table. Required in `timescaledb` |
+| `sslmode` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` | `disable` | TLS mode of PostgreSQL. Use `require` or stricter when the server is not in a trusted network |
+| `batch_size` | 1 or more | `1000`; `5000` in `timescaledb` | Rows per `INSERT` |
+| `on_conflict` | `do_update`, `do_nothing` | `do_update` | Only in `timescaledb`: what to do with a row that already exists. See [Storage](storage.md#timescaledb) |
 
 ## `prometheus_textfile`
 
@@ -191,23 +198,23 @@ prometheus_textfile:
       timestamp_metric_name: weather_sample_timestamp_seconds
 ```
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | |
-| `directory` | | Directory that node_exporter reads. Required |
-| `file_name` | `<name of the input>.prom` | File to write |
-| `metrics` | | List of metrics; at least one |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `enabled` | `true`, `false` | `false` | `true` writes the file |
+| `directory` | path | | Directory that node_exporter reads. Required |
+| `file_name` | text | `<name of the input>.prom` | File to write |
+| `metrics` | list | | List of metrics; at least one |
 
 Each metric:
 
-| Key | Default | Meaning |
-|---|---|---|
-| `name` | | Name of the metric. Required |
-| `help` | | Description |
-| `type` | `gauge` | Only `gauge` |
-| `value_column` | | Column with the value, by its name in the file. Required |
-| `labels` | | Labels with fixed values |
-| `timestamp_metric_name` | | Another metric with the time of the row, to detect old data |
-| `timestamp_metric_help` | | Description of that metric |
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `name` | text | | Name of the metric. Required |
+| `help` | text | | Description |
+| `type` | `gauge` | `gauge` | Type of the metric |
+| `value_column` | text | | Column with the value, by its name in the file. Required |
+| `labels` | map of texts | | Labels with fixed values |
+| `timestamp_metric_name` | text | | Another metric with the time of the row, to detect old data |
+| `timestamp_metric_help` | text | | Description of that metric |
 
 See [Prometheus metrics](storage.md#prometheus-metrics) for when the file is written.
