@@ -107,13 +107,19 @@ func writeAtomically(path, content string) error {
 	return os.Rename(tempPath, path)
 }
 
+// valueAsPromFloat converts a column to a sample value. A missing measurement,
+// written by the logger as NAN or as an empty cell, is exported as NaN, which
+// the exposition format allows: keeping the previous value would present it as
+// current.
 func valueAsPromFloat(value any) (float64, error) {
 	switch typed := value.(type) {
 	case float64:
-		if math.IsNaN(typed) || math.IsInf(typed, 0) {
-			return 0, fmt.Errorf("invalid float value %v", typed)
-		}
 		return typed, nil
+	case string:
+		if strings.TrimSpace(typed) == "" {
+			return math.NaN(), nil
+		}
+		return 0, fmt.Errorf("value %q is not a number", typed)
 	case int64:
 		return float64(typed), nil
 	case int:
