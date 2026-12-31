@@ -6,6 +6,13 @@ Older releases used date tags (`vYYYY.MM.DD-<topic>`, e.g. `v2026.10.13-linehold
 part of the SemVer sequence. Note that SemVer-aware tools sort them above v1.x (they parse as major 2026), so pin
 releases by exact tag.
 
+## Unreleased
+
+### Changed
+
+- README rewritten in English after the [Standard Readme](https://github.com/RichardLitt/standard-readme) specification. The reference moved to `docs/configuration.md`, `docs/reading-modes.md` and `docs/storage.md`, with the keys that were not documented, and building and testing to `CONTRIBUTING.md`.
+- `config/config.yml` is now `examples/config.yml`, with two generic inputs.
+
 ## v1.2.1 (2026-12-29)
 
 ### Fixed
