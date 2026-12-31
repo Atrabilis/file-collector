@@ -1,0 +1,42 @@
+# Two inputs that write to the same table. The keys are described in docs/configuration.md.
+inputs:
+  # A logger that appends lines to one file.
+  - name: meteo
+    directory: /srv/data/logger
+    include: ["logger_*.csv"]
+    mode: growing_file
+    state_directory: /var/lib/file-collector
+    timestamp_column: time
+    timestamp_layouts: ["2006-01-02 15:04:05"]
+    readings:
+      source: weather_station
+      plant: example_plant
+      device: logger_1
+    storage: &storage
+      outputs:
+        - name: local
+          type: postgres_readings
+          enabled: true
+          postgres_readings:
+            host_env: PG_HOST
+            port_env: PG_PORT
+            user_env: PG_USER
+            password_env: PG_PASSWORD
+            database_env: PG_DB
+
+  # A system that writes a new file every day, with ";" between columns, decimal
+  # commas, and the date and time in two columns.
+  - name: power
+    directory: /srv/data/power
+    include: ["*_power.txt"]
+    mode: new_files
+    state_directory: /var/lib/file-collector
+    delimiter: ";"
+    decimal_comma: true
+    timestamp_column: ts
+    timestamp_source_columns: [Date, Time]
+    timestamp_layouts: ["02.01.2006 15:04:05"]
+    readings:
+      source: power_meter
+      plant: example_plant
+    storage: *storage
