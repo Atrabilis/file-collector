@@ -100,6 +100,9 @@ file keeps its default. NaN is stored as `NULL`.
 With [`prometheus_textfile`](configuration.md#prometheus_textfile), the last row of each file is exported after storing
 it. The metrics file is replaced in one step, so node_exporter never reads half of it.
 
-**A value that is not a number makes the run fail**, NaN included, as some loggers write for a missing measurement. The
-rows are already stored, but the metrics are not updated, and in `growing_file` and `new_files` the next run reads the
-same lines again.
+A missing measurement, NaN or an empty cell, is exported as `NaN`, with the time of its row. In PromQL a comparison with
+`NaN` is false, so an alert such as `temperature > 40` does not fire. To detect a sensor that stopped measuring, compare
+the metric with itself: `temperature != temperature` is only true for `NaN`.
+
+**A text in `value_column`, or a column that is not in the file, makes the run fail.** The rows are already stored, but
+the metrics are not updated, and in `growing_file` and `new_files` the next run reads the same lines again.

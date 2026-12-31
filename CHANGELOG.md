@@ -20,6 +20,10 @@ releases by exact tag.
 - README rewritten in English after the [Standard Readme](https://github.com/RichardLitt/standard-readme) specification. The reference moved to `docs/configuration.md`, `docs/reading-modes.md` and `docs/storage.md`, with the keys that were not documented, and building and testing to `CONTRIBUTING.md`.
 - `config/config.yml` is now `examples/config.yml`, with two generic inputs.
 
+### Fixed
+
+- A NaN or an empty cell in the last row made the run fail when its column was exported to Prometheus: the rows were stored, but the metric kept the previous value and `growing_file` read the same lines again. It is now exported as `NaN`, with the time of the row.
+
 ## v1.2.1 (2026-12-29)
 
 ### Fixed
